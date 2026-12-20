@@ -1,5 +1,41 @@
 # Oracle coverage and closeout
 
+## Supabase grouped left-join count pushdown
+
+`packages/supabase-db-collection/e2e/query-once-join-counts-oracle.e2e.test.ts`
+(`supabase.grouped-left-count.relationship`) records requests made by
+`experimental_queryOnce` separately from direct SDK probes. For the matching
+foreign-key fixture, it requires server aggregate selects on the parent resource,
+rejects wildcard selects and relationship-row requests, and requires exactly one
+request when the parent result fits PostgREST's two-row response cap. Larger
+results require aggregate pages. Correct local counts cannot satisfy this law.
+Authority: the user's grouped-count pushdown request and December 20 clarification
+that request behavior is the primary acceptance criterion.
+
+The same six enumerated histories compare selected results with a batch equality
+model. A direct SDK probe independently receives PostgREST's nested aggregate
+response format. The alternate foreign-key fixture retains its equality-count
+and fallback checks; a calibration rejects replacing the explicit equality's
+answer with that different relationship's counts. Histories cover multiple child
+values, null child values, zero children, duplicate names, user filters, ordering,
+and empty matches.
+
+The previous green result established fallback behavior and provider syntax, not
+server-count pushdown by the experimental function. That result is superseded by
+the request law above. Production is unchanged and grouped pushdown remains
+unimplemented; this oracle is a RED reproduction, not a completed improvement.
+The real-stack gap-runner baseline at seed `20261220` fails three of nine
+registrations, each on `server count pushdown` at `settlement`. The matching-FK
+histories for Alice, Bob, and the empty match fail; six other registrations pass.
+The sampled mutation run is provisional while that baseline is RED. Its single
+mutant crashed and supplies no kill evidence. The run report is retained in
+`.context/tmp/query-once-postgrest/pushdown-request-gaps/summary.md`.
+The collection options still lack verified foreign-key target metadata needed
+for a safe general translation. Limits: four authored parents, integer keys,
+ASCII names, no conversions or concurrent writes, and selected fields only.
+The existing aggregate-only oracle remains primary for its ungrouped server
+route. No general grouped-query coverage or bug-class closure is claimed.
+
 ## PR #2446 accepted limits and CI follow-up, 2026-11-24
 
 The maintainer explicitly accepted leaving the reported gaps open and authorized

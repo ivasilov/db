@@ -355,6 +355,22 @@ The result follows TanStack DB's aggregate rules, not SQL's:
 
 Any other query, including `min`, `max`, `groupBy`, and `having`, runs through TanStack DB's `queryOnce` over the collections. Their loads push filters, ordering, and `limit` to PostgREST, and the remaining operations run client-side. The `supabase` argument is not used on this path.
 
+#### Grouped left-join counts
+
+A tag query that left-joins bookmark relationships and groups by tag ID and name still uses this fallback. It fetches matching tags and relationship rows and counts locally. It does not currently support a single server-count request for this shape.
+
+PostgREST can compute an embedded count with a request such as:
+
+```text
+/tags?select=id,name,bookmarks_tags!tag_id(count:bookmark_id.count())&user_id=eq.alice&order=name.asc.nullsfirst
+```
+
+With a foreign key from `bookmarks_tags.tag_id` to `tags.id`, the embedded value is an array containing one aggregate object, for example `[{"count":2}]`, or `[{"count":0}]` for a tag without bookmarks. An empty parent match returns `[]`. Counting `bookmark_id` excludes null values; counting rows with `count()` would change that meaning.
+
+However, resource embedding follows database foreign keys. The `!tag_id` hint chooses a relationship; it does not express the query's `tag.id = bookmarkTag.tag_id` predicate. If that foreign key references another unique tag column, the same request succeeds with different counts. Collection options describe row keys, schemas, and conversions, but do not identify foreign-key targets. A row key does not establish the target of a database relationship. [PostgREST documents how foreign keys determine embedded joins](https://docs.postgrest.org/en/stable/references/api/resource_embedding.html#foreign-key-joins).
+
+Automatic pushdown therefore needs verified relationship metadata before this shape can be supported faithfully. It would also need to preserve parsed-column behavior, parent grouping identity, ordering semantics, and complete results beyond the server row cap. Inferring a relationship from column names alone is insufficient. For a schema-specific server count today, use an explicitly authored database view or RPC and query its result directly.
+
 ## Complete Example
 
 ```tsx
