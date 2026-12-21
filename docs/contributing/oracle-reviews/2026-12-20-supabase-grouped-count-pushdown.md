@@ -33,9 +33,12 @@ clause, compound equality, parsed source, custom order, missing and ambiguous re
 
 ## RED
 
-Original reproduction commit `d0da78bc` on unchanged production: server-pushdown checks fail
-(`.context/tmp/query-once-postgrest/pushdown-red-final.log`). No-metadata caller-FK baseline:
-24 of 45 real-provider tests fail (`caller-fk-red.log`).
+Reproduction commit `d0da78bc` (`test(supabase-db-collection): reproduce missing grouped
+count pushdown`) adds the real-provider oracle and its migration on unchanged production. Its
+server-pushdown law (`supabase.grouped-left-count.relationship`, checkpoint `settlement`, law
+"server count pushdown") fails there: the call downloads relationship rows instead of sending
+aggregate requests. After the maintainer's caller-FK decision removed FK metadata, the same oracle
+failed 24 of 45 tests on production without the pushdown.
 
 ## GREEN
 
