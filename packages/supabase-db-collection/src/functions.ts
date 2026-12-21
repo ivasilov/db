@@ -143,7 +143,7 @@ function withKeyOrder(
  * needed, the first page is read again under a total order (see
  * {@link withKeyOrder}) so that all pages are cut from the same sequence.
  */
-async function fetchAllPages<TItem>(
+export async function fetchAllPages<TItem>(
   supabase: SupabaseClient,
   tableName: string,
   baseSearch: URLSearchParams,

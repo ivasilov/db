@@ -353,23 +353,48 @@ The result follows TanStack DB's aggregate rules, not SQL's:
 
 ### Everything else
 
-Any other query, including `min`, `max`, `groupBy`, and `having`, runs through TanStack DB's `queryOnce` over the collections. Their loads push filters, ordering, and `limit` to PostgREST, and the remaining operations run client-side. The `supabase` argument is not used on this path.
+Queries outside the server aggregate shapes, including `min`, `max`, `having`, and other grouped queries, run through TanStack DB's `queryOnce` over the collections. Their loads push filters, ordering, and `limit` to PostgREST, and the remaining operations run client-side. The `supabase` argument is not used on this path.
 
 #### Grouped left-join counts
 
-A tag query that left-joins bookmark relationships and groups by tag ID and name still uses this fallback. It fetches matching tags and relationship rows and counts locally. It does not currently support a single server-count request for this shape.
+A query that groups a single left join by the parent key and computes one `count(child.column)` can run on the server. No additional collection option or query parameter is needed:
 
-PostgREST can compute an embedded count with a request such as:
-
-```text
-/tags?select=id,name,bookmarks_tags!tag_id(count:bookmark_id.count())&user_id=eq.alice&order=name.asc.nullsfirst
+```ts
+const tagCounts = await experimental_queryOnce(
+  (q) =>
+    q
+      .from({ tag: tagsCollection })
+      .where(({ tag }) => eq(tag.user_id, userId))
+      .orderBy(({ tag }) => tag.name)
+      .leftJoin(
+        { bookmarkTag: bookmarkTagsCollection },
+        ({ tag, bookmarkTag }) => eq(tag.id, bookmarkTag.tag_id),
+      )
+      .groupBy(({ tag }) => [tag.id, tag.name])
+      .select(({ tag, bookmarkTag }) => ({
+        id: tag.id,
+        name: tag.name,
+        count: count(bookmarkTag.bookmark_id),
+      })),
+  supabase,
+)
 ```
 
-With a foreign key from `bookmarks_tags.tag_id` to `tags.id`, the embedded value is an array containing one aggregate object, for example `[{"count":2}]`, or `[{"count":0}]` for a tag without bookmarks. An empty parent match returns `[]`. Counting `bookmark_id` excludes null values; counting rows with `count()` would change that meaning.
+**The caller must configure the database foreign key to match the join.** For this example, `bookmarks_tags.tag_id` must reference `tags.id`. The adapter sends a column-hinted embedding, such as `p0:id,p1:name,b:bookmarks_tags!tag_id(n:bookmark_id.count())`. It does not discover or validate foreign keys. A missing or ambiguous relationship rejects with the PostgREST error; it does not retry with Collection reads. A relationship referencing a different column can succeed with different counts, so matching both endpoints is a caller precondition. [PostgREST's foreign-key join documentation](https://docs.postgrest.org/en/stable/references/api/resource_embedding.html#foreign-key-joins) explains how embeddings resolve relationships.
 
-However, resource embedding follows database foreign keys. The `!tag_id` hint chooses a relationship; it does not express the query's `tag.id = bookmarkTag.tag_id` predicate. If that foreign key references another unique tag column, the same request succeeds with different counts. Collection options describe row keys, schemas, and conversions, but do not identify foreign-key targets. A row key does not establish the target of a database relationship. [PostgREST documents how foreign keys determine embedded joins](https://docs.postgrest.org/en/stable/references/api/resource_embedding.html#foreign-key-joins).
+PostgREST returns an embedded aggregate array such as `[{"n":2}]`, or `[{"n":0}]` for a tag without bookmarks. The adapter flattens this into the selected count field. Counting a column excludes null values, and duplicate tag names retain separate groups because grouping includes the key. An empty parent match returns `[]`.
 
-Automatic pushdown therefore needs verified relationship metadata before this shape can be supported faithfully. It would also need to preserve parsed-column behavior, parent grouping identity, ordering semantics, and complete results beyond the server row cap. Inferring a relationship from column names alone is insufficient. For a schema-specific server count today, use an explicitly authored database view or RPC and query its result directly.
+A result within the server response cap uses one request. Larger parent results page through aggregate rows under a stable key order. Individual relationship rows are never downloaded on this path. Parent ordering is sent to PostgREST and restored with TanStack DB's comparator after reading all aggregate pages, preserving the requested string and custom comparison semantics.
+
+The supported shape requires all of the following:
+
+- Both sources are plain Supabase collections using the same Supabase client passed to `experimental_queryOnce`, with no `parse` conversions.
+- There is exactly one left join with a plain column equality. Its parent column is the parent's single configured key. The database has an unambiguous single-column, to-many FK matching that equality.
+- Every grouping field is a plain parent column, including the parent key. Select contains grouped parent columns and exactly one count of a plain child column.
+- Filters read only parent columns and are fully pushable. Ordering reads grouped parent columns.
+- There are no subqueries, additional joins, computed selections, functional clauses, `having`, `limit`, `offset`, `findOne`, or `distinct`. Table, column and output field names use ordinary SQL identifiers (letters, digits and underscores); dotted or reserved output aliases use the fallback.
+
+Other query shapes retain the Collection fallback. PostgREST aggregate functions must be enabled as described above. Provider errors from an eligible server-count query propagate to the caller.
 
 ## Complete Example
 

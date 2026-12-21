@@ -68,9 +68,24 @@ interface SupabaseCollectionOptions<
 /**
  * Options key marking a collection created by this package, so queryOnce can
  * tell a collection backed by a Supabase table from any other collection. Its
- * value is the collection's `parse` conversions.
+ * value is the collection's `parse` conversions and the table behind it.
  */
 const supabaseCollection = Symbol(`supabaseCollection`)
+
+interface SupabaseSource {
+  parse: NonNullable<ColumnConversions[`parse`]>
+  supabase: SupabaseClient
+  tableName: string
+  keys: ReadonlyArray<string>
+}
+
+export function collectionSource(
+  collection: CollectionImpl,
+): SupabaseSource | undefined {
+  return (collection.config as { [supabaseCollection]?: SupabaseSource })[
+    supabaseCollection
+  ]
+}
 
 /**
  * The columns a collection created by this package reads through `parse`, or
@@ -79,12 +94,8 @@ const supabaseCollection = Symbol(`supabaseCollection`)
 export function parsedColumns(
   collection: CollectionImpl,
 ): Set<string> | undefined {
-  const parse = (
-    collection.config as {
-      [supabaseCollection]?: ColumnConversions[`parse`]
-    }
-  )[supabaseCollection]
-  return parse && new Set(Object.keys(parse))
+  const source = collectionSource(collection)
+  return source && new Set(Object.keys(source.parse))
 }
 
 const createSupabaseConfig = <TSchema extends StandardSchemaV1>(
@@ -168,7 +179,12 @@ const createSupabaseConfig = <TSchema extends StandardSchemaV1>(
 
   return {
     ...config,
-    [supabaseCollection]: conversions.parse ?? {},
+    [supabaseCollection]: {
+      parse: conversions.parse ?? {},
+      supabase,
+      tableName,
+      keys: keyColumns,
+    },
     sync: {
       // Keeps the hooks query-db-collection attaches to its sync config, such
       // as the factory that lets a direct write start an idle collection.

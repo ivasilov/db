@@ -1,5 +1,6 @@
 import { IR, Query, queryOnce } from '@tanstack/db'
 import { parsedColumns } from './db'
+import { groupedCount } from './grouped-count'
 import { isPushable, queryIrToSearch } from './postgrest-filters'
 import { postgrestRequest } from './postgrest-request'
 import { serializeQueryIR } from './serialize'
@@ -237,7 +238,13 @@ function serverAggregateOf(
  * PostgREST request. It relies on PostgREST aggregate functions, which must be
  * enabled with `pgrst.db_aggregates_enabled`.
  *
- * Every other query, including min, max, groupBy, and having, runs through
+ * Grouped left joins can also count one child column on the server when the
+ * database foreign key matches the equality, grouping includes the parent's single
+ * key, and the remaining clauses are plain parent projections, filters and
+ * ordering. These reads page aggregate rows past the provider response cap.
+ * Callers configure that relationship; PostgREST errors propagate to them.
+ *
+ * Every other query, including min, max, and having, runs through
  * TanStack DB's `queryOnce` over the collections: filters, ordering, and
  * limits are pushed to PostgREST where possible, and the remaining operations
  * are applied client-side over the fetched rows.
@@ -252,6 +259,9 @@ export const experimental_queryOnce = <
   // The callback runs once; core's queryOnce receives the query it built.
   const built = callback(new Query())
   const ir = (built as unknown as BaseQueryBuilder)._getQuery()
+  const grouped = groupedCount(ir, supabase)
+  if (grouped)
+    return grouped as Promise<InferResultType<ExtractContext<TQuery>>>
   const serialized = serializeQueryIR(ir)
   const aggregates = serverAggregateOf(ir, serialized)
   if (aggregates) {

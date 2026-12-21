@@ -2,39 +2,45 @@
 
 ## Supabase grouped left-join count pushdown
 
-`packages/supabase-db-collection/e2e/query-once-join-counts-oracle.e2e.test.ts`
-(`supabase.grouped-left-count.relationship`) records requests made by
-`experimental_queryOnce` separately from direct SDK probes. For the matching
-foreign-key fixture, it requires server aggregate selects on the parent resource,
-rejects wildcard selects and relationship-row requests, and requires exactly one
-request when the parent result fits PostgREST's two-row response cap. Larger
-results require aggregate pages. Correct local counts cannot satisfy this law.
-Authority: the user's grouped-count pushdown request and December 20 clarification
-that request behavior is the primary acceptance criterion.
+Two owners, with separate judgments. Full evidence:
+[grouped-count pushdown review](oracle-reviews/2026-12-20-supabase-grouped-count-pushdown.md).
 
-The same six enumerated histories compare selected results with a batch equality
-model. A direct SDK probe independently receives PostgREST's nested aggregate
-response format. The alternate foreign-key fixture retains its equality-count
-and fallback checks; a calibration rejects replacing the explicit equality's
-answer with that different relationship's counts. Histories cover multiple child
-values, null child values, zero children, duplicate names, user filters, ordering,
-and empty matches.
+**Real provider.** `packages/supabase-db-collection/e2e/query-once-join-counts-oracle.e2e.test.ts`
+(`supabase.grouped-left-count.relationship`) runs the public
+`experimental_queryOnce` against the local SDK and PostgREST stack with a
+two-row response cap. It owns `src/query-once.ts#experimental_queryOnce`,
+`src/db.ts#collectionSource` and `src/db.ts#createSupabaseConfig`. A matching
+database FK must produce parent aggregate requests, one within the cap and paged
+beyond it, with no wildcard select or relationship-row fetch. A batch
+parent/child model checks each count, parents with no children, duplicate names,
+filters and ordering. Missing and ambiguous relationships must reject with the
+PostgREST error in one request. A construction that throws is an observation
+that fails the law.
 
-The previous green result established fallback behavior and provider syntax, not
-server-count pushdown by the experimental function. That result is superseded by
-the request law above. Production is unchanged and grouped pushdown remains
-unimplemented; this oracle is a RED reproduction, not a completed improvement.
-The real-stack gap-runner baseline at seed `20261220` fails three of nine
-registrations, each on `server count pushdown` at `settlement`. The matching-FK
-histories for Alice, Bob, and the empty match fail; six other registrations pass.
-The sampled mutation run is provisional while that baseline is RED. Its single
-mutant crashed and supplies no kill evidence. The run report is retained in
-`.context/tmp/query-once-postgrest/pushdown-request-gaps/summary.md`.
-The collection options still lack verified foreign-key target metadata needed
-for a safe general translation. Limits: four authored parents, integer keys,
-ASCII names, no conversions or concurrent writes, and selected fields only.
-The existing aggregate-only oracle remains primary for its ungrouped server
-route. No general grouped-query coverage or bug-class closure is claimed.
+**Planner and reader.** `packages/supabase-db-collection/tests/grouped-count-admission-oracle.property.test.ts`
+(`supabase.grouped-left-count.admission`) owns `src/grouped-count.ts` at a
+controlled-provider boundary. About 60 supported and excluded query shapes decline
+or admit without a request, admitted results equal the batch model across all
+pages, and malformed embedded counts (none, several, non-numeric) reject.
+
+Authority: the user's grouped-count pushdown request and the 2026-12-20
+decisions: the caller configures the database FK to match the query equality (no
+FK metadata option, no schema discovery); missing or ambiguous relationships
+propagate the PostgREST error without fallback; unsupported shapes keep Collection
+fallback; core fallback ordering is deferred. A resolvable FK that disagrees with
+the equality is outside the precondition.
+
+Server requests order pages only by the parent key. The authored order is applied
+locally after all pages are read, so it follows the sorting guide's term-by-term
+order and leaves ties and unordered results free.
+
+**Open items.** Mutant `grouped-count.ts:M163` (`return 0` to `return undefined` in
+the local comparator) stays open. `Array.prototype.sort` coerces `undefined` to a
+tie, so no history can observe it. It needs a maintainer allowance; as of 2026-12-21 the maintainer has made no decision on it, so it stays open. The core
+Collection fallback's descending/custom grouped ordering is deferred by the
+maintainer to a separate PR; ascending fallback histories stay in the receiver and
+the earlier counterexample is not claimed fixed. Neither owner covers concurrent
+writes or general grouped queries.
 
 ## PR #2446 accepted limits and CI follow-up, 2026-11-24
 
